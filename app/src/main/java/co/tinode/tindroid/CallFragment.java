@@ -3,6 +3,7 @@ package co.tinode.tindroid;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.app.PictureInPictureParams;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
@@ -11,6 +12,7 @@ import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.Rational;
@@ -143,7 +145,8 @@ public class CallFragment extends Fragment {
     private ImageView mPeerAvatar;
 
     private ComTopic<VxCard> mTopic;
-    private int mCallSeqID = 0;
+    private CallInProgress mCall;
+    private volatile int mCallSeqID = 0;
     private InfoListener mTinodeListener;
     private boolean mCallStarted = false;
     private boolean mAudioOnly = false;
@@ -163,7 +166,7 @@ public class CallFragment extends Fragment {
                 for (Map.Entry<String, Boolean> e : result.entrySet()) {
                     if (!e.getValue()) {
                         Log.d(TAG, "The user has disallowed " + e);
-                        handleCallClose(activity);
+                        handleCallClose(activity, "permission denied");
                         return;
                     }
                 }
@@ -193,7 +196,7 @@ public class CallFragment extends Fragment {
         // Button click handlers: speakerphone on/off, mute/unmute, video/audio-only, hang up.
         mToggleSpeakerphoneBtn.setOnClickListener(v0 ->
                 toggleSpeakerphone((FloatingActionButton) v0));
-        v.findViewById(R.id.hangupBtn).setOnClickListener(v1 -> handleCallClose(getActivity()));
+        v.findViewById(R.id.hangupBtn).setOnClickListener(v1 -> handleCallClose(getActivity(), "hang-up button"));
         mToggleCameraBtn.setOnClickListener(v2 ->
                 toggleMedia((FloatingActionButton) v2, true,
                         R.drawable.ic_videocam, R.drawable.ic_videocam_off));
@@ -209,11 +212,12 @@ public class CallFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, Bundle savedInstance) {
         final Activity activity = requireActivity();
+        mCall = ((CallActivity) activity).getCall();
         final Bundle args = getArguments();
         if (args == null) {
             Log.w(TAG, "Call fragment created with no arguments");
             // Reject the call.
-            handleCallClose(activity);
+            handleCallClose(activity, "missing arguments");
             return;
         }
 
@@ -293,13 +297,22 @@ public class CallFragment extends Fragment {
 
     @Override
     public void onStop() {
-        Log.i(TAG, "onStop: stopping call fragment");
         super.onStop();
         stopSoundEffect();
         Activity activity = requireActivity();
-        if (activity.isInPictureInPictureMode()) {
-            handleCallClose(activity);
+        boolean pip = activity.isInPictureInPictureMode();
+        boolean interactive = activity.getSystemService(PowerManager.class).isInteractive();
+        boolean locked = activity.getSystemService(KeyguardManager.class).isKeyguardLocked();
+        Log.i(TAG, "onStop: seq=" + (mCall != null ? mCall.getSeq() : mCallSeqID) + ", PiP=" + pip
+                + ", interactive=" + interactive + ", locked=" + locked);
+        if (shouldClosePip(pip, interactive, locked, activity.isChangingConfigurations())) {
+            handleCallClose(activity, "PiP dismissed");
         }
+    }
+
+    // Locking the phone also stops a visible PiP activity. Keep its media and signaling alive.
+    static boolean shouldClosePip(boolean pip, boolean interactive, boolean locked, boolean changingConfig) {
+        return pip && interactive && !locked && !changingConfig;
     }
 
     @Override
@@ -488,7 +501,8 @@ public class CallFragment extends Fragment {
 
         if (!initIceServers()) {
             Toast.makeText(activity, R.string.video_calls_unavailable, Toast.LENGTH_LONG).show();
-            handleCallClose(activity);
+            handleCallClose(activity, "ICE servers unavailable");
+            return;
         }
 
         initVideos();
@@ -590,7 +604,7 @@ public class CallFragment extends Fragment {
             mRootEglBase = null;
         }
 
-        handleCallClose(getActivity());
+        handleCallClose(getActivity(), "view destroyed");
     }
 
     private void initVideos() {
@@ -669,11 +683,18 @@ public class CallFragment extends Fragment {
     }
 
     // Sends a hang-up notification to the peer and closes the fragment.
-    private void handleCallClose(Activity activity) {
+    private void handleCallClose(Activity activity, String reason) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(() -> handleCallClose(activity, reason));
+            return;
+        }
+        if (mCallSeqID < 0) {
+            return;
+        }
         stopSoundEffect();
 
         // Close fragment.
-        if (mCallSeqID > 0) {
+        if (mCallSeqID > 0 && mCall == Cache.getCallInProgress()) {
             mTopic.videoCallHangUp(mCallSeqID);
         }
 
@@ -681,7 +702,7 @@ public class CallFragment extends Fragment {
         if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
             ((CallActivity) activity).finishCall();
         }
-        Cache.endCallInProgress();
+        Cache.endCallInProgress(mCall, reason);
     }
 
     // Call initiation.
@@ -712,7 +733,7 @@ public class CallFragment extends Fragment {
                                         return null;
                                     }
                                 }
-                                handleCallClose(activity);
+                                handleCallClose(activity, "invalid call invitation");
                                 return null;
                             }
                         }, new FailureHandler(activity));
@@ -834,7 +855,7 @@ public class CallFragment extends Fragment {
                             videoTrack.addSink(mRemoteVideoView);
                             rearrangePeerViews(activity, true);
                         } catch (Exception e) {
-                            handleCallClose(activity);
+                            handleCallClose(activity, "remote stream failed");
                         }
                     });
                 }
@@ -864,7 +885,7 @@ public class CallFragment extends Fragment {
                             videoTrack.addSink(mRemoteVideoView);
                             rearrangePeerViews(activity, true);
                         } catch (Exception e) {
-                            handleCallClose(activity);
+                            handleCallClose(activity, "remote track failed");
                         }
                     });
                 } else if (track instanceof AudioTrack audioTrack) {
@@ -887,7 +908,7 @@ public class CallFragment extends Fragment {
                             mRemoteVideoView.setVisibility(View.VISIBLE);
                             ((VideoTrack) track).addSink(mRemoteVideoView);
                         } catch (Exception e) {
-                            handleCallClose(activity);
+                            handleCallClose(activity, "remote video failed");
                         }
                     });
                 }
@@ -897,7 +918,7 @@ public class CallFragment extends Fragment {
             public void onSignalingChange(PeerConnection.SignalingState signalingState) {
                 Log.d(TAG, "onSignalingChange() called with: signalingState = [" + signalingState + "]");
                 if (signalingState == PeerConnection.SignalingState.CLOSED) {
-                    handleCallClose(getActivity());
+                    handleCallClose(getActivity(), "signaling closed");
                 }
             }
 
@@ -909,7 +930,7 @@ public class CallFragment extends Fragment {
                     case FAILED:
                         playSoundEffect(R.raw.call_ended);
                         new Handler(Looper.getMainLooper()).postDelayed(() ->
-                                handleCallClose(getActivity()), 700);
+                                handleCallClose(getActivity(), "ICE " + iceConnectionState), 700);
                         break;
                 }
             }
@@ -1040,7 +1061,7 @@ public class CallFragment extends Fragment {
         // Incoming call.
         if (info.payload == null) {
             Log.e(TAG, "Received RTC offer with an empty payload. Quitting");
-            handleCallClose(getActivity());
+            handleCallClose(getActivity(), "empty offer");
             return;
         }
 
@@ -1072,7 +1093,7 @@ public class CallFragment extends Fragment {
     private void handleVideoAnswerMsg(@NonNull MsgServerInfo info) {
         if (info.payload == null) {
             Log.e(TAG, "Received RTC answer with an empty payload. Quitting. ");
-            handleCallClose(getActivity());
+            handleCallClose(getActivity(), "empty answer");
             return;
         }
         //noinspection unchecked
@@ -1121,7 +1142,9 @@ public class CallFragment extends Fragment {
 
     // Cleans up call after receiving a remote hang-up notification.
     private void handleRemoteHangup(MsgServerInfo info) {
-        handleCallClose(getActivity());
+        if (mCall != null && mCall.matches(info)) {
+            handleCallClose(getActivity(), "remote hang-up");
+        }
     }
 
     private void playSoundEffect(@RawRes int effectId) {
@@ -1290,7 +1313,7 @@ public class CallFragment extends Fragment {
 
         @Override
         public PromisedReply<ServerMessage> onFailure(final Exception err) {
-            handleCallClose(getActivity());
+            handleCallClose(getActivity(), "invitation failed");
             return super.onFailure(err);
         }
     }

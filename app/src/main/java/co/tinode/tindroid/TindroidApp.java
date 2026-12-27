@@ -364,10 +364,8 @@ public class TindroidApp extends Application implements DefaultLifecycleObserver
 
     @Override
     public void onStop(@NonNull LifecycleOwner owner) {
-        // Disconnect now, so the connection does not wait for the timeout.
-        if (Cache.getTinode() != null) {
-            Cache.getTinode().maybeDisconnect(false);
-        }
+        Log.d(TAG, "App in background");
+        Cache.disconnectIfIdle();
     }
 
     private void createNotificationChannels() {

@@ -40,13 +40,17 @@ public class CallActivity extends BaseActivity  {
 
     private String mTopicName;
     private int mSeq;
+    private CallInProgress mCall;
     private ComTopic<VxCard> mTopic;
     private EventListener mLoginListener;
 
     private final BroadcastReceiver mFinishCallBroadcastReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            finishCall();
+            if (mCall != null && mCall.equals(intent.getStringExtra(Const.INTENT_EXTRA_TOPIC),
+                    intent.getIntExtra(Const.INTENT_EXTRA_SEQ, -1))) {
+                finishCall();
+            }
         }
     };
 
@@ -55,9 +59,6 @@ public class CallActivity extends BaseActivity  {
         super.onCreate(savedInstanceState);
 
         UiUtils.setupSystemToolbar(this);
-
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.cancel(CallManager.NOTIFICATION_TAG_INCOMING_CALL, 0);
 
         LocalBroadcastManager lbm = LocalBroadcastManager.getInstance(this);
         lbm.registerReceiver(mFinishCallBroadcastReceiver, new IntentFilter(Const.INTENT_ACTION_CALL_CLOSE));
@@ -73,11 +74,25 @@ public class CallActivity extends BaseActivity  {
         // Using action once.
         intent.setAction(null);
 
-        mTinode = Cache.getTinode();
-
         mTopicName = intent.getStringExtra(Const.INTENT_EXTRA_TOPIC);
         mTopicName = Tinode.parseTinodeUrl(mTopicName);
         mSeq = intent.getIntExtra(Const.INTENT_EXTRA_SEQ, -1);
+        mCall = Cache.getCallInProgress();
+        if (mCall == null && INTENT_ACTION_CALL_INCOMING.equals(action) && mSeq > 0 && mTopicName != null) {
+            // A notification can outlive the process that posted it.
+            Cache.prepareNewCall(mTopicName, mSeq, null);
+            mCall = Cache.getCallInProgress();
+        }
+        int expectedSeq = INTENT_ACTION_CALL_START.equals(action) ? 0 : mSeq;
+        if (mCall == null || !mCall.equals(mTopicName, expectedSeq)) {
+            // A stale notification must not take over a different call.
+            mCall = null;
+            finish();
+            return;
+        }
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.cancel(CallManager.NOTIFICATION_TAG_INCOMING_CALL, 0);
+        mTinode = Cache.getTinode();
         // noinspection unchecked
         mTopic = (ComTopic<VxCard>) mTinode.getTopic(mTopicName);
         if (mTopic == null) {
@@ -158,8 +173,6 @@ public class CallActivity extends BaseActivity  {
         }
         mLoginListener = null;
 
-        Cache.endCallInProgress();
-
         LocalBroadcastManager lbm = LocalBroadcastManager.getInstance(this);
         lbm.unregisterReceiver(mFinishCallBroadcastReceiver);
 
@@ -174,11 +187,17 @@ public class CallActivity extends BaseActivity  {
             setTurnScreenOn(false);
         }
 
-        if (mTopic != null) {
+        // Let the active fragment send its final hang-up before leaving the topic.
+        super.onDestroy();
+        Cache.endCallInProgress(mCall, "activity destroyed");
+        CallInProgress current = Cache.getCallInProgress();
+        if (mTopic != null && (current == null || !current.isTopicInCall(mTopicName))) {
             mTopic.leave();
         }
+    }
 
-        super.onDestroy();
+    CallInProgress getCall() {
+        return mCall;
     }
 
     void acceptCall() {
@@ -188,11 +207,11 @@ public class CallActivity extends BaseActivity  {
     }
 
     void declineCall() {
-        Cache.endCallInProgress();
         // Send message to server that the call is declined.
-        if (mTopic != null) {
+        if (mTopic != null && mCall == Cache.getCallInProgress()) {
             mTopic.videoCallHangUp(mSeq);
         }
+        Cache.endCallInProgress(mCall, "declined");
         finish();
     }
 

@@ -3,6 +3,8 @@ package co.tinode.tindroid;
 import android.annotation.SuppressLint;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.telecom.CallAudioState;
 import android.util.Log;
 
@@ -15,8 +17,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.ProcessLifecycleOwner;
 
 import co.tinode.tindroid.db.BaseDb;
 import co.tinode.tindroid.media.VxCard;
@@ -42,7 +47,7 @@ public class Cache {
 
     private static final Cache sInstance = new Cache();
 
-    private Tinode mTinode = null;
+    private volatile Tinode mTinode = null;
 
     // Currently active topic.
     private String mTopicSelected = null;
@@ -125,16 +130,21 @@ public class Cache {
                     }
 
                     CallInProgress call = Cache.getCallInProgress();
-                    if (call == null || !call.equals(info.src, info.seq) || !Tinode.TOPIC_ME.equals(info.topic)) {
+                    if (call == null || !call.matches(info)) {
                         return;
                     }
 
-                    // Dismiss call notification.
-                    // Hang-up event received or current user accepted the call from another device.
-                    if (MsgServerInfo.parseEvent(info.event) == MsgServerInfo.Event.HANG_UP ||
-                            (Cache.getTinode().isMe(info.from) &&
-                                    MsgServerInfo.parseEvent(info.event) == MsgServerInfo.Event.ACCEPT)) {
-                        CallManager.dismissIncomingCall(TindroidApp.getAppContext(), info.src, info.seq);
+                    // While ringing there may be only a notification, with no fragment listening
+                    // for a hang-up sent directly to the subscribed topic.
+                    boolean viaMe = Tinode.TOPIC_ME.equals(info.topic);
+                    boolean dismiss = switch (MsgServerInfo.parseEvent(info.event)) {
+                        case HANG_UP -> viaMe || (!call.isOutgoingCall() && !call.isConnected());
+                        case ACCEPT -> viaMe && Cache.getTinode().isMe(info.from);
+                        default -> false;
+                    };
+                    if (dismiss) {
+                        CallManager.dismissIncomingCall(TindroidApp.getAppContext(),
+                                viaMe ? info.src : info.topic, info.seq);
                     }
                 }
             });
@@ -169,7 +179,7 @@ public class Cache {
 
     // Invalidate existing cache.
     static void invalidate() {
-        endCallInProgress();
+        releaseCall(getCallInProgress());
         setSelectedTopicName(null);
         clearDataBundles();
         if (sInstance.mTinode != null) {
@@ -238,13 +248,46 @@ public class Cache {
         }
     }
 
-    public static void endCallInProgress() {
+    static boolean shouldDisconnect(Lifecycle.State state) {
+        return !state.isAtLeast(Lifecycle.State.STARTED) && getCallInProgress() == null;
+    }
+
+    // Both the process stop and the last call ending can release the foreground connection.
+    // Check under the same lock as prepareNewCall so a new call cannot slip in before disconnect.
+    @MainThread
+    static void disconnectIfIdle() {
+        Lifecycle.State state = ProcessLifecycleOwner.get().getLifecycle().getCurrentState();
         synchronized (sInstance) {
-            if (sInstance.mCallInProgress != null) {
-                sInstance.mCallInProgress.endCall();
-                sInstance.mCallInProgress = null;
+            Tinode tinode = sInstance.mTinode;
+            if (tinode != null && shouldDisconnect(state)) {
+                Log.d(TAG, "Releasing foreground connection in background");
+                tinode.maybeDisconnect(false);
+            } else if (sInstance.mCallInProgress != null && !state.isAtLeast(Lifecycle.State.STARTED)) {
+                Log.d(TAG, "Deferring disconnect for call seq=" + sInstance.mCallInProgress.getSeq());
             }
         }
+    }
+
+    // A delayed WebRTC callback or activity teardown may belong to a previous call.
+    static boolean releaseCall(@Nullable CallInProgress call) {
+        synchronized (sInstance) {
+            if (call == null || call != sInstance.mCallInProgress) {
+                return false;
+            }
+            call.endCall();
+            sInstance.mCallInProgress = null;
+            return true;
+        }
+    }
+
+    static void endCallInProgress(@Nullable CallInProgress call, String reason) {
+        if (call == null || !releaseCall(call)) {
+            return;
+        }
+        Log.i(TAG, "Ended call seq=" + call.getSeq() + ", reason=" + reason);
+        // WebRTC and signaling callbacks may run off the main thread. Recheck visibility
+        // on the lifecycle thread in case the user has already returned to the app.
+        new Handler(Looper.getMainLooper()).post(Cache::disconnectIfIdle);
     }
 
     public static boolean setCallAudioRoute(int route) {

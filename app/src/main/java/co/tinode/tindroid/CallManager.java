@@ -253,7 +253,7 @@ public class CallManager {
             }
             // Stale/zombie call left over from a previous session. Clean it up.
             Log.w(TAG, "Ending stale call before starting new outgoing call: " + existingCall);
-            Cache.endCallInProgress();
+            Cache.releaseCall(existingCall);
         }
         if (!Cache.prepareNewCall(topicName, 0, conn)) {
             Log.w(TAG, "Cannot start outgoing call: another call won the call claim");
@@ -293,6 +293,12 @@ public class CallManager {
                     Topic.getTopicTypeByName(topicName), topicName, width);
             // This must run on UI thread.
             uiHandler.post(() -> {
+                int seq = args.getInt(Const.INTENT_EXTRA_SEQ);
+                CallInProgress call = Cache.getCallInProgress();
+                if (call == null || !call.equals(topicName, seq) || call.isConnected()) {
+                    // The call ended or was answered while the avatar was loading.
+                    return;
+                }
                 NotificationManager nm = context.getSystemService(NotificationManager.class);
 
                 Notification.Builder builder = new Notification.Builder(context);
@@ -306,8 +312,6 @@ public class CallManager {
                 }
                 builder.setChannelId(Const.CALL_NOTIFICATION_CHAN_ID);
 
-
-                int seq = args.getInt(Const.INTENT_EXTRA_SEQ);
                 boolean audioOnly = args.getBoolean(Const.INTENT_EXTRA_CALL_AUDIO_ONLY);
 
                 Cache.setCallActive(topicName, seq);

@@ -7,6 +7,8 @@ import android.telecom.DisconnectCause;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import co.tinode.tindroid.services.CallConnection;
+import co.tinode.tinodesdk.Tinode;
+import co.tinode.tinodesdk.model.MsgServerInfo;
 
 /**
  * Struct to hold video call metadata.
@@ -17,9 +19,9 @@ public class CallInProgress {
     // Telephony connection.
     private CallConnection mConnection;
     // Call seq id.
-    private int mSeq;
+    private volatile int mSeq;
     // True if this call is established and connected between this client and the peer.
-    private boolean mConnected = false;
+    private volatile boolean mConnected = false;
     // True if the call is outgoing.
     private final boolean mIsOutgoing;
 
@@ -33,6 +35,10 @@ public class CallInProgress {
 
     public boolean isOutgoingCall() {
         return mIsOutgoing;
+    }
+
+    int getSeq() {
+        return mSeq;
     }
 
     /**
@@ -105,6 +111,10 @@ public class CallInProgress {
 
     public boolean equals(String topic, int seq) {
         return mTopic.equals(topic) && mSeq == seq;
+    }
+
+    boolean matches(MsgServerInfo info) {
+        return info.seq != null && equals(Tinode.TOPIC_ME.equals(info.topic) ? info.src : info.topic, info.seq);
     }
 
     public boolean isConnected() {
