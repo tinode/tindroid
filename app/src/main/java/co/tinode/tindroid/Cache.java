@@ -276,8 +276,13 @@ public class Cache {
             }
             call.endCall();
             sInstance.mCallInProgress = null;
-            return true;
         }
+        // Native media teardown must run on the main thread, outside the cache lock.
+        CallSession session = call.getSession();
+        if (session != null) {
+            session.dispose();
+        }
+        return true;
     }
 
     static void endCallInProgress(@Nullable CallInProgress call, String reason) {

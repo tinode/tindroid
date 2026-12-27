@@ -305,6 +305,7 @@
     <string name="broken_video">Ungültiges oder unbekanntes Videoformat.</string>
     <string name="unable_to_play_video">Dieses Video kann nicht abgespielt werden.</string>
     <string name="video_call_channel_name">Videoanrufe</string>
+    <string name="ongoing_calls">Laufende Anrufe</string>
     <string name="video_call_channel_description">Video- und Audioanrufe</string>
     <string name="tinode_video_call">Tinode-Videoanruf</string>
     <string name="tinode_audio_call">Tinode-Anruf</string>

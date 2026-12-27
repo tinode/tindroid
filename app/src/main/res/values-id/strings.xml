@@ -309,6 +309,7 @@
     <string name="broken_video">Format video tidak valid atau tidak dikenal.</string>
     <string name="unable_to_play_video">Tidak dapat memutar video ini.</string>
     <string name="video_call_channel_name">Panggilan video</string>
+    <string name="ongoing_calls">Panggilan berlangsung</string>
     <string name="video_call_channel_description">Panggilan video dan audio</string>
     <string name="tinode_video_call">Panggilan video Tinode</string>
     <string name="answer_call">Jawab</string>

@@ -44,9 +44,8 @@ public class CallConnection extends Connection {
 
     @Override
     public void onDisconnect() {
-        // FIXME: this is never called by Android.
         Log.d(TAG, "onDisconnect");
-        destroy();
+        CallManager.disconnectFromTelecom(this);
     }
 
     @Override
@@ -62,5 +61,6 @@ public class CallConnection extends Connection {
     @Override
     public void onReject() {
         Log.d(TAG, "onReject");
+        CallManager.disconnectFromTelecom(this);
     }
 }

@@ -308,6 +308,7 @@
     <string name="broken_video">Format video invalid sau necunoscut.</string>
     <string name="unable_to_play_video">Nu se poate reda acest videoclip.</string>
     <string name="video_call_channel_name">Apel video de grup</string>
+    <string name="ongoing_calls">Apeluri în curs</string>
     <string name="video_call_channel_description">Apeluri audio şi video</string>
     <string name="tinode_video_call">Apel video Tinode</string>
     <string name="answer_call">Răspunde</string>

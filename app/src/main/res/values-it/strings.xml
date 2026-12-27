@@ -308,6 +308,7 @@
     <string name="broken_video">Il formato video è invalido o sconosciuto.</string>
     <string name="unable_to_play_video">Impossibile riprodurre questo video.</string>
     <string name="video_call_channel_name">Videochiamata</string>
+    <string name="ongoing_calls">Chiamate in corso</string>
     <string name="video_call_channel_description">Chiamata audio e video</string>
     <string name="tinode_video_call">Tinode Videochiamata</string>
     <string name="answer_call">Risposta</string>

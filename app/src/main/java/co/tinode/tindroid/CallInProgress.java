@@ -4,6 +4,8 @@ import android.telecom.CallAudioState;
 import android.telecom.Connection;
 import android.telecom.DisconnectCause;
 
+import java.util.UUID;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import co.tinode.tindroid.services.CallConnection;
@@ -16,6 +18,10 @@ import co.tinode.tinodesdk.model.MsgServerInfo;
 public class CallInProgress {
     // Call topic.
     private final String mTopic;
+    // Outgoing calls don't have a server sequence until the invitation is published.
+    final String id = UUID.randomUUID().toString();
+    private volatile CallSession mSession;
+    private boolean mEnded;
     // Telephony connection.
     private CallConnection mConnection;
     // Call seq id.
@@ -39,6 +45,27 @@ public class CallInProgress {
 
     int getSeq() {
         return mSeq;
+    }
+
+    String getTopic() {
+        return mTopic;
+    }
+
+    @Nullable
+    CallSession getSession() {
+        return mSession;
+    }
+
+    synchronized boolean installSession(@NonNull CallSession session) {
+        if (mEnded || mSession != null) {
+            return false;
+        }
+        mSession = session;
+        return true;
+    }
+
+    synchronized boolean ownsConnection(CallConnection connection) {
+        return mConnection != null && mConnection == connection;
     }
 
     /**
@@ -74,7 +101,10 @@ public class CallInProgress {
         }
     }
 
-    public void setCallConnected() {
+    public synchronized void setCallConnected() {
+        if (mEnded) {
+            return;
+        }
         mConnected = true;
         if (mConnection != null && mConnection.getState() == Connection.STATE_INITIALIZING) {
             mConnection.setInitialized();
@@ -82,6 +112,7 @@ public class CallInProgress {
     }
 
     public synchronized void endCall() {
+        mEnded = true;
         mConnected = false;
         if (mConnection != null) {
             if (mConnection.getState() != Connection.STATE_DISCONNECTED) {

@@ -33,6 +33,7 @@ public class CallActivity extends BaseActivity  {
 
     public static final String INTENT_ACTION_CALL_INCOMING = "tindroidx.intent.action.call.INCOMING";
     public static final String INTENT_ACTION_CALL_START = "tindroidx.intent.action.call.START";
+    static final String INTENT_ACTION_CALL_RESUME = "tindroidx.intent.action.call.RESUME";
 
     private boolean mTurnScreenOffWhenDone;
 
@@ -71,19 +72,27 @@ public class CallActivity extends BaseActivity  {
             return;
         }
 
-        // Using action once.
-        intent.setAction(null);
-
-        mTopicName = intent.getStringExtra(Const.INTENT_EXTRA_TOPIC);
-        mTopicName = Tinode.parseTinodeUrl(mTopicName);
-        mSeq = intent.getIntExtra(Const.INTENT_EXTRA_SEQ, -1);
         mCall = Cache.getCallInProgress();
+        String id = savedInstanceState == null ? intent.getStringExtra(Const.INTENT_EXTRA_CALL_ID)
+                : savedInstanceState.getString(Const.INTENT_EXTRA_CALL_ID);
+        boolean resume = INTENT_ACTION_CALL_RESUME.equals(action) ||
+                (savedInstanceState != null && mCall != null && mCall.getSession() != null);
+        if ((savedInstanceState != null || resume) &&
+                (mCall == null || !mCall.id.equals(id) || (resume && mCall.getSession() == null))) {
+            // A restored activity or an old notification must never start another call.
+            mCall = null;
+            finish();
+            return;
+        }
+        mTopicName = resume ? mCall.getTopic() :
+                Tinode.parseTinodeUrl(intent.getStringExtra(Const.INTENT_EXTRA_TOPIC));
+        mSeq = resume ? mCall.getSeq() : intent.getIntExtra(Const.INTENT_EXTRA_SEQ, -1);
         if (mCall == null && INTENT_ACTION_CALL_INCOMING.equals(action) && mSeq > 0 && mTopicName != null) {
             // A notification can outlive the process that posted it.
             Cache.prepareNewCall(mTopicName, mSeq, null);
             mCall = Cache.getCallInProgress();
         }
-        int expectedSeq = INTENT_ACTION_CALL_START.equals(action) ? 0 : mSeq;
+        int expectedSeq = !resume && INTENT_ACTION_CALL_START.equals(action) ? 0 : mSeq;
         if (mCall == null || !mCall.equals(mTopicName, expectedSeq)) {
             // A stale notification must not take over a different call.
             mCall = null;
@@ -102,25 +111,23 @@ public class CallActivity extends BaseActivity  {
         }
 
         Cache.setSelectedTopicName(mTopicName);
-        mLoginListener = new EventListener();
-        mTinode.addListener(mLoginListener);
+        if (!resume) {
+            mLoginListener = new EventListener();
+            mTinode.addListener(mLoginListener);
+        }
 
         Bundle args = new Bundle();
         args.putBoolean(Const.INTENT_EXTRA_CALL_AUDIO_ONLY,
                 intent.getBooleanExtra(Const.INTENT_EXTRA_CALL_AUDIO_ONLY, false));
         String fragmentToShow;
-        switch (action) {
+        switch (resume ? INTENT_ACTION_CALL_RESUME : action) {
+            case INTENT_ACTION_CALL_START:
+            case INTENT_ACTION_CALL_RESUME:
+                fragmentToShow = FRAGMENT_ACTIVE;
+                break;
             case INTENT_ACTION_CALL_INCOMING:
-                // Incoming call started by the ser
                 boolean accepted = intent.getBooleanExtra(Const.INTENT_EXTRA_CALL_ACCEPTED, false);
                 fragmentToShow = accepted ? FRAGMENT_ACTIVE : FRAGMENT_INCOMING;
-                args.putString(Const.INTENT_EXTRA_CALL_DIRECTION, "incoming");
-                break;
-
-            case INTENT_ACTION_CALL_START:
-                // Call started by the current user.
-                args.putString(Const.INTENT_EXTRA_CALL_DIRECTION, "outgoing");
-                fragmentToShow = FRAGMENT_ACTIVE;
                 break;
 
             default:
@@ -162,13 +169,23 @@ public class CallActivity extends BaseActivity  {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         mTurnScreenOffWhenDone = !pm.isInteractive();
         // Try to reconnect and subscribe.
-        topicAttach();
+        if (!resume) {
+            topicAttach();
+        }
         showFragment(fragmentToShow, args);
     }
 
     @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        if (mCall != null) {
+            outState.putString(Const.INTENT_EXTRA_CALL_ID, mCall.id);
+        }
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
     public void onDestroy() {
-        if (mTinode != null) {
+        if (mLoginListener != null) {
             mTinode.removeListener(mLoginListener);
         }
         mLoginListener = null;
@@ -187,8 +204,11 @@ public class CallActivity extends BaseActivity  {
             setTurnScreenOn(false);
         }
 
-        // Let the active fragment send its final hang-up before leaving the topic.
         super.onDestroy();
+        if (isChangingConfigurations() || (mCall != null && mCall.getSession() != null)) {
+            // The session keeps the topic attached and leaves it during final teardown.
+            return;
+        }
         Cache.endCallInProgress(mCall, "activity destroyed");
         CallInProgress current = Cache.getCallInProgress();
         if (mTopic != null && (current == null || !current.isTopicInCall(mTopicName))) {
@@ -202,13 +222,14 @@ public class CallActivity extends BaseActivity  {
 
     void acceptCall() {
         Bundle args = new Bundle();
-        args.putString(Const.INTENT_EXTRA_CALL_DIRECTION, "incoming");
+        args.putBoolean(Const.INTENT_EXTRA_CALL_AUDIO_ONLY,
+                getIntent().getBooleanExtra(Const.INTENT_EXTRA_CALL_AUDIO_ONLY, false));
         showFragment(FRAGMENT_ACTIVE, args);
     }
 
     void declineCall() {
         // Send message to server that the call is declined.
-        if (mTopic != null && mCall == Cache.getCallInProgress()) {
+        if (mTopic != null && mSeq > 0 && mCall == Cache.getCallInProgress()) {
             mTopic.videoCallHangUp(mSeq);
         }
         Cache.endCallInProgress(mCall, "declined");

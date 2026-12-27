@@ -284,6 +284,7 @@
     <string name="broken_video">Невідомий формат відео</string>
     <string name="unable_to_play_video">Неможливо показати це відео</string>
     <string name="video_call_channel_name">Відеодзвінки</string>
+    <string name="ongoing_calls">Поточні виклики</string>
     <string name="video_call_channel_description">Відео- та аудіовиклики</string>
     <string name="tinode_video_call">Відеодзвінок Tinode</string>
     <string name="tinode_audio_call">Дзвінок Tinode</string>

@@ -305,6 +305,7 @@
     <string name="broken_video">无效或未知的视频格式。</string>
     <string name="unable_to_play_video">无法播放此视频。</string>
     <string name="video_call_channel_name">视频通话</string>
+    <string name="ongoing_calls">通话中</string>
     <string name="video_call_channel_description">视频和音频通话</string>
     <string name="tinode_video_call">Tinode 视频通话</string>
     <string name="tinode_audio_call">Tinode 通话</string>

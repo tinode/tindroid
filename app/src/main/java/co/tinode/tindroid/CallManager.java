@@ -156,6 +156,20 @@ public class CallManager {
         }
     }
 
+    // Telecom may disconnect before the call UI is ready.
+    public static void disconnectFromTelecom(CallConnection connection) {
+        CallInProgress call = Cache.getCallInProgress();
+        if (call == null || !call.ownsConnection(connection)) {
+            connection.destroy();
+            return;
+        }
+        if (call.getSession() != null) {
+            call.getSession().hangUp("Telecom disconnect");
+        } else {
+            dismissIncomingCall(TindroidApp.getAppContext(), call.getTopic(), call.getSeq());
+        }
+    }
+
     // Dismiss call notification.
     public static void dismissIncomingCall(Context context, String topicName, int seq) {
         CallInProgress call = Cache.getCallInProgress();
@@ -241,7 +255,7 @@ public class CallManager {
                                           boolean audioOnly, CallConnection conn) {
         CallInProgress existingCall = Cache.getCallInProgress();
         if (existingCall != null) {
-            if (existingCall.isConnected() || existingCall.isConnectionUseful()) {
+            if (existingCall.getSession() != null || existingCall.isConnected() || existingCall.isConnectionUseful()) {
                 // A real active call is in progress (ringing or connected). Don't clobber it.
                 Log.w(TAG, "Cannot start outgoing call: another call is active: " + existingCall);
                 if (conn != null) {

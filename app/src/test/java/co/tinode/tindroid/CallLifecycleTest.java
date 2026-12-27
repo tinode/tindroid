@@ -1,5 +1,7 @@
 package co.tinode.tindroid;
 
+import android.content.pm.ServiceInfo;
+
 import androidx.lifecycle.Lifecycle;
 
 import org.junit.After;
@@ -71,6 +73,28 @@ public class CallLifecycleTest {
         info.src = "usrPeer";
         info.seq = 184;
         assertFalse(call.matches(info));
+    }
+
+    @Test
+    public void foregroundTypesFollowAndroidVersionAndActiveMedia() {
+        int phone = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL;
+        int mic = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+        int camera = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+        assertEquals(0, OngoingCallService.serviceTypes(28, true, true));
+        assertEquals(phone, OngoingCallService.serviceTypes(29, true, true));
+        assertEquals(mic, OngoingCallService.serviceTypes(30, false, false));
+        assertEquals(mic | phone, OngoingCallService.serviceTypes(33, true, false));
+        assertEquals(mic | camera, OngoingCallService.serviceTypes(36, false, true));
+        assertEquals(mic | camera | phone, OngoingCallService.serviceTypes(36, true, true));
+    }
+
+    @Test
+    public void notificationIdSurvivesInvitationButIsUniqueForEachCall() {
+        CallInProgress call = new CallInProgress("usrPeer", 0, null);
+        String id = call.id;
+        call.setCallActive("usrPeer", 185);
+        assertEquals(id, call.id);
+        assertNotEquals(id, new CallInProgress("usrPeer", 0, null).id);
     }
 
     @Test

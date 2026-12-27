@@ -303,6 +303,7 @@
     <string name="broken_video">Formato de video no válido o desconocido.</string>
     <string name="unable_to_play_video">No se puede reproducir este video.</string>
     <string name="video_call_channel_name">Videollamadas</string>
+    <string name="ongoing_calls">Llamadas en curso</string>
     <string name="video_call_channel_description">Llamadas de video y audio</string>
     <string name="tinode_video_call">Videollamada de Tinode</string>
     <string name="tinode_audio_call">Llamada de Tinode</string>

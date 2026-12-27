@@ -15,10 +15,17 @@ public class HangUpBroadcastReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         if (Const.INTENT_ACTION_CALL_CLOSE.equals(intent.getAction())) {
+            CallInProgress call = Cache.getCallInProgress();
+            String id = intent.getStringExtra(Const.INTENT_EXTRA_CALL_ID);
+            if (id != null) {
+                if (call != null && call.id.equals(id) && call.getSession() != null) {
+                    call.getSession().hangUp("notification hang-up");
+                }
+                return;
+            }
             String topicName = intent.getStringExtra(Const.INTENT_EXTRA_TOPIC);
             topicName = Tinode.parseTinodeUrl(topicName);
             int seq = intent.getIntExtra(Const.INTENT_EXTRA_SEQ, -1);
-            CallInProgress call = Cache.getCallInProgress();
             if (call != null && !call.equals(topicName, seq)) {
                 return;
             }

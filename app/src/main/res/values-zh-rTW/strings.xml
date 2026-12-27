@@ -304,6 +304,7 @@
     <string name="broken_video">無效或未知的視頻格式。</string>
     <string name="unable_to_play_video">無法播放此視頻。</string>
     <string name="video_call_channel_name">視頻通話</string>
+    <string name="ongoing_calls">通話中</string>
     <string name="video_call_channel_description">視頻和音頻通話</string>
     <string name="tinode_video_call">Tinode 視頻通話</string>
     <string name="tinode_audio_call">Tinode 通話</string>

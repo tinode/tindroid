@@ -278,6 +278,7 @@
     <string name="broken_video">अमान्य या अज्ञात वीडियो प्रारूप।</string>
     <string name="unable_to_play_video">इस वीडियो को चलाने में असमर्थ.</string>
     <string name="video_call_channel_name">वीडियो कॉल्स</string>
+    <string name="ongoing_calls">जारी कॉल</string>
     <string name="video_call_channel_description">वीडियो और ऑडियो कॉल</string>
     <string name="tinode_video_call">टिनोड वीडियो कॉल</string>
     <string name="answer_call">उत्तर</string>
